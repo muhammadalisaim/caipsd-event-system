@@ -330,6 +330,47 @@ test('issues tickets with explicit startDate and calculates daily event dates', 
   assert.equal(bulkRes.data.tickets[1].event_date, '2026-12-02');
 });
 
+test('issues single and bulk tickets with custom non-consecutive dailyDates (e.g. Dec 1, Dec 3, Dec 4)', async () => {
+  // 1. Single ticket with custom non-consecutive dates
+  const singleRes = await call('/api/admin/tickets', {
+    method: 'POST',
+    body: {
+      fullName: 'Hamza Farooq',
+      days: 3,
+      startDate: '2026-12-01',
+      dailyDates: ['2026-12-01', '2026-12-03', '2026-12-04']
+    }
+  });
+  assert.equal(singleRes.status, 201);
+  assert.equal(singleRes.data.tickets.length, 3);
+  assert.equal(singleRes.data.tickets[0].event_date, '2026-12-01');
+  assert.equal(singleRes.data.tickets[1].event_date, '2026-12-03');
+  assert.equal(singleRes.data.tickets[2].event_date, '2026-12-04');
+  assert.ok(new Date(singleRes.data.tickets[0].valid_until) >= new Date('2026-12-04T23:59:59.000Z'));
+
+  // 2. Bulk tickets with custom non-consecutive dates
+  const bulkRes = await call('/api/admin/tickets/bulk', {
+    method: 'POST',
+    body: {
+      names: 'Tariq Mehmood\nSana Javed',
+      days: 3,
+      startDate: '2026-12-01',
+      dailyDates: ['2026-12-01', '2026-12-03', '2026-12-04']
+    }
+  });
+  assert.equal(bulkRes.status, 201);
+  assert.equal(bulkRes.data.tickets.length, 6);
+  // Participant 1
+  assert.equal(bulkRes.data.tickets[0].event_date, '2026-12-01');
+  assert.equal(bulkRes.data.tickets[1].event_date, '2026-12-03');
+  assert.equal(bulkRes.data.tickets[2].event_date, '2026-12-04');
+  // Participant 2
+  assert.equal(bulkRes.data.tickets[3].event_date, '2026-12-01');
+  assert.equal(bulkRes.data.tickets[4].event_date, '2026-12-03');
+  assert.equal(bulkRes.data.tickets[5].event_date, '2026-12-04');
+  assert.ok(new Date(bulkRes.data.tickets[0].valid_until) >= new Date('2026-12-04T23:59:59.000Z'));
+});
+
 test('security: input email validation rejects invalid email formats', async () => {
   const badEmailRes = await call('/api/admin/tickets', {
     method: 'POST',

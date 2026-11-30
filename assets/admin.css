@@ -377,4 +377,10 @@ h1,h2,h3{font-family:var(--display);color:var(--ink)}
 .grouped-codes{display:flex;flex-direction:column;gap:3px;font-size:11px}
 .grouped-codes code{background:rgba(20,33,61,0.06);padding:2px 6px;border-radius:4px;font-weight:600}
 
-
+.custom-dates-container{display:flex;flex-direction:column;gap:8px;background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:10px;padding:12px;margin:10px 0 12px 0}
+.custom-dates-header{font-size:11px;font-weight:700;color:#1e293b;text-transform:uppercase;letter-spacing:0.5px;display:flex;justify-content:space-between;align-items:center}
+.custom-dates-grid{display:flex;flex-direction:column;gap:7px}
+.custom-date-row{display:flex;align-items:center;gap:10px}
+.custom-date-badge{font-size:11.5px;font-weight:700;color:#2563eb;background:#eff6ff;border:1px solid #bfdbfe;padding:4px 10px;border-radius:6px;min-width:85px;text-align:center}
+.custom-date-input{flex:1;padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;font-weight:600;color:#0f172a;background:#ffffff;outline:none}
+.custom-date-input:focus{border-color:#2563eb;box-shadow:0 0 0 2px rgba(37,99,235,0.15)}

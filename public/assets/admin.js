@@ -836,15 +836,30 @@ async function handleStaticApi(url, options = {}) {
     } else {
       eventStart = new Date(getLocalDateString(now) + 'T00:00:00');
     }
-    const endDayMs = eventStart.getTime() + (days - 1) * 86400000;
-    const validUntil = new Date(Math.max(now.getTime() + 86400000, endDayMs + 86400000 + 23 * 3600000 + 59 * 60000));
+    let dailyDates = null;
+    if (Array.isArray(body.dailyDates)) {
+      dailyDates = body.dailyDates
+        .map((d) => String(d || '').trim())
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+    }
+    let maxDateMs = eventStart.getTime() + (days - 1) * 86400000;
+    if (dailyDates && dailyDates.length > 0) {
+      for (const d of dailyDates) {
+        const dObj = new Date(d + 'T00:00:00');
+        if (!Number.isNaN(dObj.getTime()) && dObj.getTime() > maxDateMs) {
+          maxDateMs = dObj.getTime();
+        }
+      }
+    }
+    const validUntil = new Date(Math.max(now.getTime() + 86400000, maxDateMs + 86400000 + 23 * 3600000 + 59 * 60000));
     const shouldSend = body.sendEmail !== false && body.sendEmail !== 'false' && Boolean(cleanEmail);
 
     const groupId = Array.from(crypto.getRandomValues(new Uint8Array(8))).map((b) => b.toString(16).padStart(2, '0')).join('');
     const createdTickets = [];
     for (let day = 1; day <= days; day++) {
-      const dayDateObj = new Date(eventStart.getTime() + (day - 1) * 86400000);
-      const dayDateStr = getLocalDateString(dayDateObj);
+      const dayDateStr = (dailyDates && dailyDates[day - 1])
+        ? dailyDates[day - 1]
+        : getLocalDateString(new Date(eventStart.getTime() + (day - 1) * 86400000));
       const hex = Array.from(crypto.getRandomValues(new Uint8Array(8))).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
       const t = {
         id: Date.now() + day,
@@ -915,15 +930,30 @@ async function handleStaticApi(url, options = {}) {
     } else {
       eventStart = new Date(getLocalDateString(now) + 'T00:00:00');
     }
-    const endDayMs = eventStart.getTime() + (days - 1) * 86400000;
-    const validUntil = new Date(Math.max(now.getTime() + 86400000, endDayMs + 86400000 + 23 * 3600000 + 59 * 60000));
+    let dailyDates = null;
+    if (Array.isArray(body.dailyDates)) {
+      dailyDates = body.dailyDates
+        .map((d) => String(d || '').trim())
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+    }
+    let maxDateMs = eventStart.getTime() + (days - 1) * 86400000;
+    if (dailyDates && dailyDates.length > 0) {
+      for (const d of dailyDates) {
+        const dObj = new Date(d + 'T00:00:00');
+        if (!Number.isNaN(dObj.getTime()) && dObj.getTime() > maxDateMs) {
+          maxDateMs = dObj.getTime();
+        }
+      }
+    }
+    const validUntil = new Date(Math.max(now.getTime() + 86400000, maxDateMs + 86400000 + 23 * 3600000 + 59 * 60000));
     const createdTickets = [];
     for (const name of names) {
       const baseName = name.replace(/\s*\((?:Day\s*\d+|Day\d+)\)$/i, '').trim();
       const groupId = Array.from(crypto.getRandomValues(new Uint8Array(8))).map((b) => b.toString(16).padStart(2, '0')).join('');
       for (let day = 1; day <= days; day++) {
-        const dayDateObj = new Date(eventStart.getTime() + (day - 1) * 86400000);
-        const dayDateStr = getLocalDateString(dayDateObj);
+        const dayDateStr = (dailyDates && dailyDates[day - 1])
+          ? dailyDates[day - 1]
+          : getLocalDateString(new Date(eventStart.getTime() + (day - 1) * 86400000));
         const hex = Array.from(crypto.getRandomValues(new Uint8Array(8)))
           .map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
         const newTicket = {
@@ -1963,28 +1993,112 @@ $('#btn-delete-all-tickets')?.addEventListener('click', async () => {
 /* ---- Issue ticket modal ---- */
 const ticketModal = $('#ticket-modal');
 
-function updateDatePreview(dateInput, daysSelect, previewEl) {
+function getDailyDatesFromContainer(customContainer, days, baseStartDate) {
+  if (!customContainer || days <= 1) return null;
+  const inputs = customContainer.querySelectorAll('.custom-date-input');
+  const result = [];
+  let baseDateObj = null;
+  if (baseStartDate && /^\d{4}-\d{2}-\d{2}$/.test(baseStartDate)) {
+    const [y, m, d] = baseStartDate.split('-').map(Number);
+    baseDateObj = new Date(y, m - 1, d);
+  }
+  for (let i = 0; i < days; i++) {
+    const val = inputs[i] ? inputs[i].value.trim() : '';
+    if (val && /^\d{4}-\d{2}-\d{2}$/.test(val)) {
+      result.push(val);
+    } else if (baseDateObj) {
+      const fallback = new Date(baseDateObj.getFullYear(), baseDateObj.getMonth(), baseDateObj.getDate() + i);
+      result.push(getLocalDateString(fallback));
+    } else {
+      result.push('');
+    }
+  }
+  return result;
+}
+
+function updateDatePreview(dateInput, daysSelect, previewEl, customContainer, shouldSyncInputs = true) {
   if (!previewEl) return;
   const startVal = dateInput ? dateInput.value : '';
   const days = Math.max(1, parseInt(daysSelect?.value, 10) || 1);
   if (!startVal) {
+    if (customContainer) {
+      customContainer.style.display = 'none';
+      customContainer.innerHTML = '';
+    }
     previewEl.innerHTML = '<span style="opacity:0.8;">📅 Select a workshop start date above</span>';
     return;
   }
   const [y, m, d] = startVal.split('-').map(Number);
   const startDate = new Date(y, m - 1, d);
-  const endDate = new Date(y, m - 1, d + days - 1);
   const fmt = (date) => date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const fmtShort = (date) => date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   if (days === 1) {
+    if (customContainer) {
+      customContainer.style.display = 'none';
+      customContainer.innerHTML = '';
+    }
     previewEl.innerHTML = `<span>📅 <strong>${fmt(startDate)}</strong> (1-Day Workshop Pass)</span>`;
-  } else {
-    const dayBreakdown = Array.from({ length: days }, (_, i) => {
-      const dayDate = new Date(y, m - 1, d + i);
-      return `Day ${i + 1}: ${fmtShort(dayDate)}`;
-    }).join(' · ');
-    previewEl.innerHTML = `<div>📅 <strong>${fmtShort(startDate)} – ${fmt(endDate)}</strong> (${days} Days)</div><div style="font-size:12px;font-weight:500;opacity:0.9;margin-top:2px;">${dayBreakdown}</div>`;
+    return;
   }
+
+  if (customContainer) {
+    customContainer.style.display = 'flex';
+    if (shouldSyncInputs) {
+      const existingInputs = customContainer.querySelectorAll('.custom-date-input');
+      const existingValues = Array.from(existingInputs).map((inp) => inp.value);
+      const prevBase = customContainer.dataset.baseStartDate || '';
+      const baseChanged = prevBase && prevBase !== startVal;
+
+      let html = '<div class="custom-dates-header">' +
+        '<span>Select Specific Dates For Each Day</span>' +
+        '<span style="font-size:11px;text-transform:none;opacity:0.75;font-weight:600;">(Non-consecutive allowed)</span>' +
+        '</div><div class="custom-dates-grid">';
+
+      for (let i = 0; i < days; i++) {
+        let defaultDateStr = '';
+        if (!baseChanged && existingValues[i] && /^\d{4}-\d{2}-\d{2}$/.test(existingValues[i])) {
+          defaultDateStr = existingValues[i];
+        } else {
+          const dayDate = new Date(y, m - 1, d + i);
+          defaultDateStr = getLocalDateString(dayDate);
+        }
+        html += `<div class="custom-date-row">` +
+          `<span class="custom-date-badge">Day ${i + 1} Date:</span>` +
+          `<input type="date" class="custom-date-input" data-day-index="${i}" value="${defaultDateStr}" required />` +
+          `</div>`;
+      }
+      html += '</div>';
+      customContainer.innerHTML = html;
+      customContainer.dataset.baseStartDate = startVal;
+      customContainer.dataset.days = String(days);
+
+      customContainer.querySelectorAll('.custom-date-input').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          updateDatePreview(dateInput, daysSelect, previewEl, customContainer, false);
+        });
+      });
+    }
+  }
+
+  const dailyDates = customContainer
+    ? getDailyDatesFromContainer(customContainer, days, startVal)
+    : Array.from({ length: days }, (_, i) => getLocalDateString(new Date(y, m - 1, d + i)));
+
+  const dayBreakdown = dailyDates.map((dateStr, i) => {
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return `Day ${i + 1}: –`;
+    const [dy, dm, dd] = dateStr.split('-').map(Number);
+    const dateObj = new Date(dy, dm - 1, dd);
+    return `Day ${i + 1}: ${fmtShort(dateObj)}`;
+  }).join(' · ');
+
+  const firstDateStr = dailyDates[0] || startVal;
+  const lastDateStr = dailyDates[dailyDates.length - 1] || startVal;
+  const [fy, fm, fd] = firstDateStr.split('-').map(Number);
+  const [ly, lm, ld] = lastDateStr.split('-').map(Number);
+  const firstDate = new Date(fy, fm - 1, fd);
+  const lastDate = new Date(ly, lm - 1, ld);
+
+  previewEl.innerHTML = `<div>📅 <strong>${fmtShort(firstDate)} – ${fmt(lastDate)}</strong> (${days} Days)</div><div style="font-size:12px;font-weight:500;opacity:0.9;margin-top:2px;">${dayBreakdown}</div>`;
 }
 
 function openTicketModal() {
@@ -1995,7 +2109,7 @@ function openTicketModal() {
   if (dateInput) {
     dateInput.value = localStorage.getItem('caipsd_event_start_date') || getLocalDateString(new Date());
   }
-  updateDatePreview($('#ticket-start-date'), $('#ticket-days-select'), $('#ticket-date-preview'));
+  updateDatePreview($('#ticket-start-date'), $('#ticket-days-select'), $('#ticket-date-preview'), $('#ticket-custom-dates-container'), true);
   $('#ticket-form-error').textContent = '';
   ticketModal.hidden = false;
   document.body.style.overflow = 'hidden';
@@ -2008,8 +2122,8 @@ function closeTicketModal() {
 $('#close-ticket-modal')?.addEventListener('click', closeTicketModal);
 $('#cancel-ticket')?.addEventListener('click', closeTicketModal);
 ticketModal?.addEventListener('click', (event) => { if (event.target === ticketModal) closeTicketModal(); });
-$('#ticket-start-date')?.addEventListener('input', () => updateDatePreview($('#ticket-start-date'), $('#ticket-days-select'), $('#ticket-date-preview')));
-$('#ticket-days-select')?.addEventListener('change', () => updateDatePreview($('#ticket-start-date'), $('#ticket-days-select'), $('#ticket-date-preview')));
+$('#ticket-start-date')?.addEventListener('input', () => updateDatePreview($('#ticket-start-date'), $('#ticket-days-select'), $('#ticket-date-preview'), $('#ticket-custom-dates-container'), true));
+$('#ticket-days-select')?.addEventListener('change', () => updateDatePreview($('#ticket-start-date'), $('#ticket-days-select'), $('#ticket-date-preview'), $('#ticket-custom-dates-container'), true));
 
 /* ---- Bulk ticket modal ---- */
 const bulkModal = $('#bulk-modal');
@@ -2021,7 +2135,7 @@ function openBulkModal() {
   if (bulkDate) {
     bulkDate.value = localStorage.getItem('caipsd_event_start_date') || getLocalDateString(new Date());
   }
-  updateDatePreview($('#bulk-start-date'), $('#bulk-days-select'), $('#bulk-date-preview'));
+  updateDatePreview($('#bulk-start-date'), $('#bulk-days-select'), $('#bulk-date-preview'), $('#bulk-custom-dates-container'), true);
   if ($('#bulk-form-error')) $('#bulk-form-error').textContent = '';
   if (bulkModal) bulkModal.hidden = false;
   document.body.style.overflow = 'hidden';
@@ -2038,8 +2152,8 @@ bulkModal?.addEventListener('click', (event) => { if (event.target === bulkModal
 $('#quick-bulk-tickets')?.addEventListener('click', openBulkModal);
 $('#btn-bulk-tickets')?.addEventListener('click', openBulkModal);
 $('#overview-bulk-btn')?.addEventListener('click', openBulkModal);
-$('#bulk-start-date')?.addEventListener('input', () => updateDatePreview($('#bulk-start-date'), $('#bulk-days-select'), $('#bulk-date-preview')));
-$('#bulk-days-select')?.addEventListener('change', () => updateDatePreview($('#bulk-start-date'), $('#bulk-days-select'), $('#bulk-date-preview')));
+$('#bulk-start-date')?.addEventListener('input', () => updateDatePreview($('#bulk-start-date'), $('#bulk-days-select'), $('#bulk-date-preview'), $('#bulk-custom-dates-container'), true));
+$('#bulk-days-select')?.addEventListener('change', () => updateDatePreview($('#bulk-start-date'), $('#bulk-days-select'), $('#bulk-date-preview'), $('#bulk-custom-dates-container'), true));
 
 /* ---- Event Duration Modal ---- */
 const durationModal = $('#duration-modal');
@@ -2075,8 +2189,8 @@ $('#duration-form')?.addEventListener('submit', async (e) => {
     localStorage.setItem('caipsd_event_start_date', chosenDate);
     if ($('#ticket-start-date')) $('#ticket-start-date').value = chosenDate;
     if ($('#bulk-start-date')) $('#bulk-start-date').value = chosenDate;
-    updateDatePreview($('#ticket-start-date'), $('#ticket-days-select'), $('#ticket-date-preview'));
-    updateDatePreview($('#bulk-start-date'), $('#bulk-days-select'), $('#bulk-date-preview'));
+    updateDatePreview($('#ticket-start-date'), $('#ticket-days-select'), $('#ticket-date-preview'), $('#ticket-custom-dates-container'), true);
+    updateDatePreview($('#bulk-start-date'), $('#bulk-days-select'), $('#bulk-date-preview'), $('#bulk-custom-dates-container'), true);
   }
   try {
     const res = await api('/api/admin/settings/duration', {
@@ -2595,12 +2709,16 @@ document.addEventListener('keydown', (event) => {
 $('#ticket-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
+  const days = form.elements.days ? Number(form.elements.days.value) : (appConfig.validDays || 2);
+  const startDate = form.elements.startDate ? form.elements.startDate.value : '';
+  const dailyDates = (days > 1) ? getDailyDatesFromContainer($('#ticket-custom-dates-container'), days, startDate) : null;
   const payload = {
     fullName: form.elements.fullName.value,
     phone: form.elements.phone ? form.elements.phone.value : '',
     email: form.elements.email ? form.elements.email.value : '',
-    startDate: form.elements.startDate ? form.elements.startDate.value : '',
-    days: form.elements.days ? Number(form.elements.days.value) : (appConfig.validDays || 2)
+    startDate,
+    days,
+    dailyDates
   };
   const button = $('#save-ticket');
   button.disabled = true;
@@ -2626,13 +2744,14 @@ $('#bulk-form')?.addEventListener('submit', async (event) => {
   if (!text) return;
   const startDate = $('#bulk-start-date') ? $('#bulk-start-date').value : '';
   const days = $('#bulk-days-select') ? Number($('#bulk-days-select').value) : (appConfig.validDays || 2);
+  const dailyDates = (days > 1) ? getDailyDatesFromContainer($('#bulk-custom-dates-container'), days, startDate) : null;
   const button = $('#save-bulk-btn');
   button.disabled = true;
   button.textContent = 'Generating tickets…';
   $('#bulk-form-error').textContent = '';
   try {
     if (startDate) localStorage.setItem('caipsd_event_start_date', startDate);
-    const data = await api('/api/admin/tickets/bulk', { method: 'POST', body: JSON.stringify({ names: text, days, startDate }) });
+    const data = await api('/api/admin/tickets/bulk', { method: 'POST', body: JSON.stringify({ names: text, days, startDate, dailyDates }) });
     closeBulkModal();
     const count = data.count || (data.tickets ? data.tickets.length : '');
     const pCount = data.participantCount ? ` (${data.participantCount} participant${data.participantCount === 1 ? '' : 's'} × ${days} passes)` : '';

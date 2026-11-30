@@ -569,8 +569,24 @@ app.post('/api/admin/tickets', requireAdmin, async (req, res, next) => {
     } else {
       eventStart = new Date(getLocalDateString(issued) + 'T00:00:00');
     }
-    const endDayMs = eventStart.getTime() + (days - 1) * 86400000;
-    const validUntil = new Date(Math.max(issued.getTime() + 86400000, endDayMs + 86400000 + 23 * 3600000 + 59 * 60000));
+
+    let dailyDates = null;
+    if (Array.isArray(req.body.dailyDates)) {
+      dailyDates = req.body.dailyDates
+        .map((d) => cleanText(d, 20))
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+    }
+
+    let maxDateMs = eventStart.getTime() + (days - 1) * 86400000;
+    if (dailyDates && dailyDates.length > 0) {
+      for (const d of dailyDates) {
+        const dObj = new Date(d + 'T00:00:00');
+        if (!Number.isNaN(dObj.getTime()) && dObj.getTime() > maxDateMs) {
+          maxDateMs = dObj.getTime();
+        }
+      }
+    }
+    const validUntil = new Date(Math.max(issued.getTime() + 86400000, maxDateMs + 86400000 + 23 * 3600000 + 59 * 60000));
 
     const groupId = crypto.randomBytes(8).toString('hex');
     const insertStmt = db.prepare(`INSERT INTO tickets (full_name, email, phone, ticket_code, group_id, issued_at, valid_until, max_days, event_date) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`);
@@ -578,8 +594,9 @@ app.post('/api/admin/tickets', requireAdmin, async (req, res, next) => {
 
     db.transaction(() => {
       for (let day = 1; day <= days; day++) {
-        const dayDateObj = new Date(eventStart.getTime() + (day - 1) * 86400000);
-        const dayDateStr = getLocalDateString(dayDateObj);
+        const dayDateStr = (dailyDates && dailyDates[day - 1])
+          ? dailyDates[day - 1]
+          : getLocalDateString(new Date(eventStart.getTime() + (day - 1) * 86400000));
         const ticketCode = crypto.randomBytes(8).toString('hex').toUpperCase();
         const r = insertStmt.run(`${baseName} (Day ${day})`, email || '', phone || '', ticketCode, groupId, issued.toISOString(), validUntil.toISOString(), dayDateStr);
         createdTickets.push(getTicketById(Number(r.lastInsertRowid)));
@@ -635,8 +652,24 @@ app.post('/api/admin/tickets/bulk', requireAdmin, async (req, res, next) => {
     } else {
       eventStart = new Date(getLocalDateString(issued) + 'T00:00:00');
     }
-    const endDayMs = eventStart.getTime() + (days - 1) * 86400000;
-    const validUntil = new Date(Math.max(issued.getTime() + 86400000, endDayMs + 86400000 + 23 * 3600000 + 59 * 60000));
+
+    let dailyDates = null;
+    if (Array.isArray(req.body.dailyDates)) {
+      dailyDates = req.body.dailyDates
+        .map((d) => cleanText(d, 20))
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+    }
+
+    let maxDateMs = eventStart.getTime() + (days - 1) * 86400000;
+    if (dailyDates && dailyDates.length > 0) {
+      for (const d of dailyDates) {
+        const dObj = new Date(d + 'T00:00:00');
+        if (!Number.isNaN(dObj.getTime()) && dObj.getTime() > maxDateMs) {
+          maxDateMs = dObj.getTime();
+        }
+      }
+    }
+    const validUntil = new Date(Math.max(issued.getTime() + 86400000, maxDateMs + 86400000 + 23 * 3600000 + 59 * 60000));
     const insertStmt = db.prepare(`INSERT INTO tickets (full_name, email, phone, ticket_code, group_id, issued_at, valid_until, max_days, event_date) VALUES (?, '', '', ?, ?, ?, ?, 1, ?)`);
 
     const createdTickets = [];
@@ -645,8 +678,9 @@ app.post('/api/admin/tickets/bulk', requireAdmin, async (req, res, next) => {
         const baseName = name.replace(/\s*\((?:Day\s*\d+|Day\d+)\)$/i, '').trim();
         const groupId = crypto.randomBytes(8).toString('hex');
         for (let day = 1; day <= days; day++) {
-          const dayDateObj = new Date(eventStart.getTime() + (day - 1) * 86400000);
-          const dayDateStr = getLocalDateString(dayDateObj);
+          const dayDateStr = (dailyDates && dailyDates[day - 1])
+            ? dailyDates[day - 1]
+            : getLocalDateString(new Date(eventStart.getTime() + (day - 1) * 86400000));
           const ticketCode = crypto.randomBytes(8).toString('hex').toUpperCase();
           const r = insertStmt.run(`${baseName} (Day ${day})`, ticketCode, groupId, issued.toISOString(), validUntil.toISOString(), dayDateStr);
           createdTickets.push(getTicketById(Number(r.lastInsertRowid)));
